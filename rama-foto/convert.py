@@ -9,11 +9,12 @@ Floyd-Steinberg dithering is applied unless --no-dither is given.
 Requires: Pillow (`pip install Pillow`).
 
 Examples:
-    python3 tools/convert.py photo.jpg                  # -> photo.bmp, 800x480 letterboxed
-    python3 tools/convert.py photo.jpg --mode fill      # cover and centre-crop
-    python3 tools/convert.py photo.jpg --portrait       # 480x800 (rotated on-device)
-    python3 tools/convert.py photo.jpg --no-dither      # nearest-colour, no FS
-    python3 tools/convert.py photo.jpg -o out.bmp
+    python3 tools/convert.py photo.jpg out.bmp           # single file
+    python3 tools/convert.py photo.jpg out_dir           # single file into a directory
+    python3 tools/convert.py in_dir out_dir              # every image in in_dir
+    python3 tools/convert.py in_dir out_dir --mode fill  # cover and centre-crop
+    python3 tools/convert.py in_dir out_dir --portrait   # 480x800 (rotated on-device)
+    python3 tools/convert.py in_dir out_dir --no-dither  # nearest-colour, no FS
 """
 
 import argparse
@@ -83,13 +84,22 @@ def fit(img, target_w, target_h, mode):
     raise ValueError(f"unknown mode: {mode}")
 
 
+def convert_one(in_path, out_path, target_w, target_h, mode, dither, palette_img):
+    img = Image.open(in_path).convert("RGB")
+    img = fit(img, target_w, target_h, mode)
+    quantised = img.quantize(palette=palette_img, dither=dither).convert("RGB")
+    quantised.save(out_path, format="BMP")
+    print(f"Wrote {out_path} ({target_w}x{target_h}, 24-bit BMP)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description="Convert an image to a 7-colour BMP for PhotoPainter."
+        description="Convert image(s) to 7-colour BMP for PhotoPainter."
     )
-    ap.add_argument("input", help="Source image (any format Pillow can read).")
-    ap.add_argument("-o", "--output",
-                    help="Output BMP path. Default: <input>.bmp")
+    ap.add_argument("input", help="Source image or directory of images.")
+    ap.add_argument("output",
+                    help="Output BMP path or directory. A directory is required "
+                         "when input is a directory.")
     ap.add_argument("--portrait", action="store_true",
                     help="Produce 480x800 portrait instead of 800x480 landscape.")
     ap.add_argument("--mode", choices=["fit", "fill", "stretch"], default="fit",
@@ -103,20 +113,32 @@ def main(argv=None):
     else:
         target_w, target_h = DISPLAY_W, DISPLAY_H
 
-    img = Image.open(args.input).convert("RGB")
-    img = fit(img, target_w, target_h, args.mode)
-
     palette_img = make_palette_image()
     dither = DITHER_NONE if args.no_dither else DITHER_FS
-    quantised = img.quantize(palette=palette_img, dither=dither).convert("RGB")
 
-    out_path = args.output
-    if not out_path:
-        base, _ = os.path.splitext(args.input)
-        out_path = base + ".bmp"
+    if os.path.isdir(args.input):
+        os.makedirs(args.output, exist_ok=True)
+        entries = sorted(os.listdir(args.input))
+        for name in entries:
+            in_path = os.path.join(args.input, name)
+            if not os.path.isfile(in_path):
+                continue
+            base, _ = os.path.splitext(name)
+            out_path = os.path.join(args.output, base + ".bmp")
+            try:
+                convert_one(in_path, out_path, target_w, target_h,
+                            args.mode, dither, palette_img)
+            except (OSError, ValueError) as e:
+                print(f"Skipping {in_path}: {e}", file=sys.stderr)
+        return
 
-    quantised.save(out_path, format="BMP")
-    print(f"Wrote {out_path} ({target_w}x{target_h}, 24-bit BMP)")
+    if os.path.isdir(args.output):
+        base, _ = os.path.splitext(os.path.basename(args.input))
+        out_path = os.path.join(args.output, base + ".bmp")
+    else:
+        out_path = args.output
+    convert_one(args.input, out_path, target_w, target_h,
+                args.mode, dither, palette_img)
 
 
 if __name__ == "__main__":
