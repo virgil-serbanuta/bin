@@ -1,3 +1,3 @@
 #!/bin/bash
 
-cat /home/virgil/.history | grep $1 | tail
+cat $HOME/.history | grep $1 | tail
